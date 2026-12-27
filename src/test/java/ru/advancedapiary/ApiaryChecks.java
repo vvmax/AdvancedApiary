@@ -90,12 +90,17 @@ public final class ApiaryChecks {
         check(blocked.status[0]==TileApiary.OUTPUT_FULL&&plantCount(blocked)==5,"full output changed plant specimen");
         for(int k=0;k<50;k++)blocked.advance(0,new Random(2));check(rolls==frozenRolls,"blocked batch rerolled");
         NBTTagCompound saved=new NBTTagCompound();blocked.writeToNBT(saved);TileApiary restored=new TestTile();restored.readFromNBT(saved);
+        restored.advance(0,new Random(8));
+        check(restored.status[0]==TileApiary.OUTPUT_FULL,"loaded full batch must wait");
         restored.setInventorySlotContents(18,null);restored.setInventorySlotContents(19,null);restored.advance(0,new Random(9));
         check(rolls==frozenRolls,"save/load rerolled pending batch");
         check(plantCount(restored)==5&&output(restored,Items.gold_nugget)==1&&output(restored,Items.redstone)==1,"pending batch lost or duplicated after reload");
         check(restored.getStackInSlot(0).getTagCompound().getInteger("Health")==17,"queen health lost on reload");
         restored.setInventorySlotContents(10,new ItemStack(AdvancedApiary.module,1,0));restored.setInventorySlotContents(11,new ItemStack(AdvancedApiary.module,1,1));
         check(restored.modules(0)==1&&restored.modules(1)==1,"modules not functional");
+        ItemStack[] snapshot={queen(0),new ItemStack(Items.gold_nugget,62)};
+        ItemStack[] testPlan=InventoryOps.plan(snapshot,1,2,Collections.singletonList(new ItemStack(Items.gold_nugget)));
+        check(testPlan[0]==snapshot[0]&&testPlan[1].stackSize==63&&snapshot[1].stackSize==62,"copy-on-write output");
         ItemStack[] inv=new ItemStack[2];inv[0]=new ItemStack(Items.gold_nugget,63);inv[1]=new ItemStack(Blocks.dirt,64);
         check(InventoryOps.plan(inv,0,2,Arrays.asList(new ItemStack(Items.gold_nugget,2)))==null&&inv[0].stackSize==63,"failed output transaction mutated inventory");
         check(InventoryOps.plan(inv,0,2,Arrays.asList(new ItemStack(Items.gold_nugget)))[0].stackSize==64,"stack merge failed");

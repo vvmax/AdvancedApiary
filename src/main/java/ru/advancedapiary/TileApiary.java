@@ -15,6 +15,8 @@ public class TileApiary extends TileEntity implements ISidedInventory {
     public final int[] progress=new int[6], status=new int[6];
     private final List<List<ItemStack>> pending=new ArrayList<List<ItemStack>>();
     private int clock, nextQueen;
+    private final int[] retry=new int[6];
+    private void outputChanged(){Arrays.fill(retry,0);}
     private final BeeActivity[] activities=new BeeActivity[6];
     private com.mojang.authlib.GameProfile owner=new com.mojang.authlib.GameProfile(java.util.UUID.fromString("25c828e7-b1f7-47e6-9089-c51dd34ad911"),"AdvancedApiary");
     public com.mojang.authlib.GameProfile owner(){return owner;}
@@ -49,6 +51,8 @@ public class TileApiary extends TileEntity implements ISidedInventory {
     /** Public for a deterministic headless test; only updateEntity calls this in normal gameplay. */
     public void advance(int i,Random rng) {
         if(items[i]==null) {status[i]=EMPTY;progress[i]=0;pending.set(i,null);return;}
+        // A pipe can mutate a stack in place without calling the setter. Probe at least once/second.
+        if(status[i]==OUTPUT_FULL && pending.get(i)!=null && retry[i]>0){retry[i]--;return;}
         IBee bee=BeeProduction.inspect(items[i]);
         if(bee==null) {status[i]=INVALID;return;}
         int environmentStatus=ApiaryEnvironment.check(bee.getGenome(),readEnvironment(),moduleCounts());
@@ -67,7 +71,7 @@ public class TileApiary extends TileEntity implements ISidedInventory {
             markDirty();
         }
         ItemStack[] planned=InventoryOps.plan(items,18,33,pending.get(i));
-        if(planned==null) {status[i]=OUTPUT_FULL;return;}
+        if(planned==null) {status[i]=OUTPUT_FULL;retry[i]=19;return;}
         // Output batch commits atomically. Internal plants are permanent specimens.
         for(int k=18;k<33;k++) items[k]=planned[k];
         progress[i]=0;pending.set(i,null);markDirty();tickAI(i,bee,true);
@@ -79,13 +83,13 @@ public class TileApiary extends TileEntity implements ISidedInventory {
         if(n<=0||getStackInSlot(i)==null)return null;
         ItemStack out;
         if(n>=items[i].stackSize) {out=items[i];items[i]=null;} else out=items[i].splitStack(n);
-        if(i<6)resetQueen(i);markDirty();return out;
+        if(i<6)resetQueen(i);else if(i>=18)outputChanged();markDirty();return out;
     }
-    @Override public ItemStack getStackInSlotOnClosing(int i) {ItemStack out=getStackInSlot(i);if(out!=null){items[i]=null;if(i<6)resetQueen(i);markDirty();}return out;}
+    @Override public ItemStack getStackInSlotOnClosing(int i) {ItemStack out=getStackInSlot(i);if(out!=null){items[i]=null;if(i<6)resetQueen(i);else if(i>=18)outputChanged();markDirty();}return out;}
     @Override public void setInventorySlotContents(int i,ItemStack stack) {
         if(i<0||i>=items.length)return;
         if(stack!=null) stack.stackSize=Math.min(stack.stackSize,i<6||i>=10&&i<18?1:64);
-        items[i]=stack;if(i<6)resetQueen(i);markDirty();
+        items[i]=stack;if(i<6)resetQueen(i);else if(i>=18)outputChanged();markDirty();
     }
     @Override public String getInventoryName() {return "container.advancedapiary";}
     @Override public boolean hasCustomInventoryName() {return false;}
@@ -119,7 +123,7 @@ public class TileApiary extends TileEntity implements ISidedInventory {
     }
     @Override public void readFromNBT(NBTTagCompound nbt) {
         if(nbt.hasKey("Owner",10)){com.mojang.authlib.GameProfile savedOwner=NBTUtil.func_152459_a(nbt.getCompoundTag("Owner"));if(savedOwner!=null)owner=savedOwner;}
-        Arrays.fill(activities,null);
+        outputChanged();Arrays.fill(activities,null);
         super.readFromNBT(nbt);items=new ItemStack[ApiaryLayout.SIZE];Arrays.fill(progress,0);Arrays.fill(status,EMPTY);
         for(int i=0;i<6;i++)pending.set(i,null);
         NBTTagList list=nbt.getTagList("Items",10);for(int j=0;j<list.tagCount();j++){NBTTagCompound tag=list.getCompoundTagAt(j);int i=tag.getInteger("Slot");if(i>=0&&i<items.length) items[i]=ItemStack.loadItemStackFromNBT(tag);}
